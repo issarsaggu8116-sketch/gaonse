@@ -16,11 +16,13 @@ import cartRouter from "./routes/cartRoutes.js";
 import subscriptionRouter from "./routes/subscriptionRoutes.js";
 import orderRouter from "./routes/orderRoutes.js";
 import walletRouter from "./routes/walletRoutes.js";
+import paymentPageRouter from "./routes/paymentPageRoutes.js";
 
 import { removeUnverifiedAccounts } from "./automation/removeUnverifiedAccounts.js";
 
 // 🔥 INIT APP
 export const app = express();
+app.set("trust proxy", 1);
 
 
 // 🌐 CORS
@@ -64,6 +66,7 @@ app.use("/api/v1/cart", cartRouter);
 app.use("/api/v1/subscription", subscriptionRouter);
 app.use("/api/v1/order", orderRouter);
 app.use("/api/v1/wallet", walletRouter);
+app.use("/payment", paymentPageRouter);
 
 // 🧹 CRON
 removeUnverifiedAccounts();

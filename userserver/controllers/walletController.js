@@ -335,26 +335,35 @@ export const phonepeWebhook = async (req, res) => {
     const status = response.data.state || response.data.status;
 
     if (status === 'COMPLETED' || status === 'PAYMENT_SUCCESS') {
-      payment.status = "completed";
-      payment.paymentId = response.data.transactionId || transactionId;
-      await payment.save();
+      const updatedPayment = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: { $ne: "completed" } },
+        { $set: { status: "completed", paymentId: response.data.transactionId || transactionId } },
+        { new: true }
+      );
 
-      let wallet = await Wallet.findOne({ user: payment.user });
-      if (!wallet) {
-        wallet = await Wallet.create({ user: payment.user, balance: 0 });
+      if (updatedPayment) {
+        await Wallet.findOneAndUpdate(
+          { user: payment.user },
+          {
+            $inc: { balance: payment.amount },
+            $push: {
+              transactions: {
+                type: "credit",
+                amount: payment.amount,
+                description: "Wallet Top-up via PhonePe (Webhook)",
+                date: new Date(),
+              },
+            },
+          },
+          { upsert: true, new: true }
+        );
+        console.log(`Payment ${transactionId} verified successfully via webhook`);
       }
-      wallet.balance += payment.amount;
-      wallet.transactions.push({
-        type: "credit",
-        amount: payment.amount,
-        description: "Wallet Top-up via PhonePe (Webhook)",
-        date: new Date()
-      });
-      await wallet.save();
-      console.log(`Payment ${transactionId} verified successfully via webhook`);
     } else if (status === 'FAILED' || status === 'PAYMENT_ERROR') {
-      payment.status = "failed";
-      await payment.save();
+      await Payment.findOneAndUpdate(
+        { _id: payment._id, status: "created" },
+        { $set: { status: "failed" } }
+      );
       console.log(`Payment ${transactionId} marked as failed via webhook`);
     }
   } catch (error) {
