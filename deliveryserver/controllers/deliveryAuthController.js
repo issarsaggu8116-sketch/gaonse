@@ -37,7 +37,7 @@ export const loginDeliveryPartner = async (req, res) => {
     const token = jwt.sign(
       { id: partner._id },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "365d" }
     );
 
     res.json({

@@ -369,19 +369,6 @@ export const completeAndDeleteSubOrder = async (req, res) => {
       });
     }
 
-    const { otp } = req.body;
-    if (!otp) {
-      return res.status(400).json({ success: false, message: "OTP is required" });
-    }
-
-    if (!order.otp || order.otp !== Number(otp)) {
-      return res.status(400).json({ success: false, message: "Invalid OTP" });
-    }
-
-    if (Date.now() > new Date(order.otpExpire).getTime()) {
-      return res.status(400).json({ success: false, message: "OTP Expired" });
-    }
-
     /* ------------------------------- */
     /* 1.5️⃣ WALLET CHECK */
     /* ------------------------------- */

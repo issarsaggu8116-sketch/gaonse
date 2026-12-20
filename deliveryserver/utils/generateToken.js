@@ -9,6 +9,6 @@ export const generateDeliveryToken = (partner) => {
       city: partner.city,
     },
     process.env.JWT_SECRET,
-    { expiresIn: "7d" }
+    { expiresIn: "365d" }
   );
 };

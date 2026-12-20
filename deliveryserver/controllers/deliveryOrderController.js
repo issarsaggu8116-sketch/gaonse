@@ -59,7 +59,7 @@ export const getZoneOrders = async (req, res) => {
     const orders = await Order.find({
       ...getZoneFilter(partner.zone),
       deliveredBy: partner._id,
-      type: { $in: ["cart", "normal"] },
+      type: { $in: ["cart", "normal", "subscription", "suborder"] },
       status: {
         $in: [
           "approved",
@@ -122,19 +122,6 @@ export const completeDelivery = async (req, res) => {
 
     if (order.status !== "out_for_delivery") {
       return res.status(400).json({ message: "Invalid state" });
-    }
-
-    const { otp } = req.body;
-    if (!otp) {
-      return res.status(400).json({ success: false, message: "OTP is required" });
-    }
-
-    if (!order.otp || order.otp !== Number(otp)) {
-      return res.status(400).json({ success: false, message: "Invalid OTP" });
-    }
-
-    if (Date.now() > new Date(order.otpExpire).getTime()) {
-      return res.status(400).json({ success: false, message: "OTP Expired" });
     }
 
     // 🪙 Find user wallet
@@ -383,7 +370,7 @@ export const getDailySummary = async (req, res) => {
     const orders = await Order.find({
       ...getZoneFilter(partner.zone),
       deliveredBy: partner._id,
-      type: { $in: ["cart", "normal"] },
+      type: { $in: ["cart", "normal", "subscription", "suborder"] },
       status: {
         $in: [
           "approved",
@@ -526,7 +513,7 @@ export const getDashboardMetrics = async (req, res) => {
 
     const unassignedOrdersCount = await Order.countDocuments({
       ...getZoneFilter(partner.zone),
-      status: "pending",
+      status: { $in: ["pending", "approved"] },
       deliveredBy: null,
     });
 
@@ -580,7 +567,7 @@ export const getUnassignedZoneOrders = async (req, res) => {
 
     const orders = await Order.find({
       ...getZoneFilter(partner.zone),
-      status: "pending",
+      status: { $in: ["pending", "approved"] },
       deliveredBy: null,
     })
       .populate("user", "name email phone")
@@ -639,7 +626,7 @@ export const acceptOrder = async (req, res) => {
     // Check if the order is available to accept
     const order = await Order.findOne({
       _id: orderId,
-      status: "pending",
+      status: { $in: ["pending", "approved"] },
       deliveredBy: null,
       ...getZoneFilter(partner.zone),
     });
@@ -678,16 +665,17 @@ export const acceptOrder = async (req, res) => {
       console.log("Failed to fetch zone or calculate distance in acceptOrder:", zoneErr.message);
     }
 
-    // Assign to partner atomically (double check availability)
+    // Assign to partner atomically and approve directly (no admin approval needed)
     const updatedOrder = await Order.findOneAndUpdate(
       {
         _id: orderId,
-        status: "pending",
+        status: { $in: ["pending", "approved"] },
         deliveredBy: null,
       },
       {
         $set: {
           deliveredBy: partner._id,
+          status: "approved",
           earning: earning,
         },
       },
