@@ -36,7 +36,7 @@ export const adminLogin = async (req, res) => {
         city: admin.city?._id,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "365d" }
     );
 
     res.json({
