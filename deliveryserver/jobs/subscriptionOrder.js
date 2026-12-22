@@ -3,9 +3,11 @@ import { Subscription } from "../models/Subscriptions.js";
 import { Order } from "../models/Order.js";
 import { Product } from "../models/Product.js";
 
-export const generateSubscriptionOrdersInternal = async () => {
+export const generateSubscriptionOrdersInternal = async (targetDeliveryTime) => {
   try {
     const now = new Date();
+    const slot =
+      targetDeliveryTime || (now.getHours() < 12 ? "morning" : "evening");
 
     const dayMap = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
     const todayDay = dayMap[now.getDay()];
@@ -17,13 +19,29 @@ export const generateSubscriptionOrdersInternal = async () => {
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
 
+    const deliveryTimeFilter =
+      slot === "morning"
+        ? {
+            $or: [
+              { deliveryTime: "morning" },
+              { deliveryTime: { $exists: false } },
+              { deliveryTime: null },
+            ],
+          }
+        : { deliveryTime: "evening" };
+
     const subscriptions = await Subscription.find({
       status: "active",
       isDeleted: false,
-      $or: [
-        { type: "days", days: todayDay },
-        { type: "dates", dates: todayDate }
-      ]
+      $and: [
+        deliveryTimeFilter,
+        {
+          $or: [
+            { type: "days", days: todayDay },
+            { type: "dates", dates: todayDate },
+          ],
+        },
+      ],
     }).populate("product");
 
     // Group subscriptions by user and deliveryTime
@@ -33,7 +51,7 @@ export const generateSubscriptionOrdersInternal = async () => {
       if (!sub.user || !sub.product) continue;
 
       const userId = sub.user.toString();
-      const deliveryTime = sub.deliveryTime || "morning";
+      const deliveryTime = sub.deliveryTime || slot;
       const key = `${userId}_${deliveryTime}`;
 
       if (!userGroups[key]) {
@@ -92,16 +110,20 @@ export const generateSubscriptionOrdersInternal = async () => {
       createdCount++;
     }
 
-    console.log(`🥛 Subscription Orders Created in orders: ${createdCount}`);
+    console.log(`🥛 ${slot} Subscription Orders Created in orders: ${createdCount}`);
   } catch (err) {
     console.log("SUBSCRIPTION CRON ERROR:", err.message);
   }
 };
 
 export const generateTodaySubscriptionOrders = () => {
-  // Catch up on startup
-  generateSubscriptionOrdersInternal();
+  // Catch up on startup for the current time slot only
+  const startupSlot = new Date().getHours() < 12 ? "morning" : "evening";
+  generateSubscriptionOrdersInternal(startupSlot);
 
-  // Schedule daily cron
-  cron.schedule("13 0 * * *", generateSubscriptionOrdersInternal);
+  // Morning cron (00:13 AM) -> only morning orders
+  cron.schedule("13 0 * * *", () => generateSubscriptionOrdersInternal("morning"));
+
+  // Evening cron (4:00 PM) -> only evening orders
+  cron.schedule("0 16 * * *", () => generateSubscriptionOrdersInternal("evening"));
 };
