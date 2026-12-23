@@ -82,24 +82,37 @@ export const generateSubscriptionOrders = async (req, res) => {
     /* ---------------------------------- */
     const partner = req.partner;
 
-const subscriptions = await Subscription.find({
-  status: "active",
-  isDeleted: false,
-  deliveryTime,
+    const deliveryTimeFilter =
+      deliveryTime === "morning"
+        ? {
+            $or: [
+              { deliveryTime: "morning" },
+              { deliveryTime: { $exists: false } },
+              { deliveryTime: null },
+            ],
+          }
+        : { deliveryTime: "evening" };
 
-  ...getZoneFilter(partner.zone),
-
-  $or: [
-    {
-      type: "days",
-      days: todayDay,
-    },
-    {
-      type: "dates",
-      dates: todayDate,
-    },
-  ],
-}).populate("product");
+    const subscriptions = await Subscription.find({
+      status: "active",
+      isDeleted: false,
+      $and: [
+        getZoneFilter(partner.zone),
+        deliveryTimeFilter,
+        {
+          $or: [
+            {
+              type: "days",
+              days: todayDay,
+            },
+            {
+              type: "dates",
+              dates: todayDate,
+            },
+          ],
+        },
+      ],
+    }).populate("product");
 
     // Group subscriptions by user and deliveryTime
     const userGroups = {};
