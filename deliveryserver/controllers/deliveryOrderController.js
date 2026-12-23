@@ -543,6 +543,7 @@ export const getDashboardMetrics = async (req, res) => {
 
     res.json({
       success: true,
+      partnerName: partner.name || "",
       pendingOrdersCount: totalPending,
       unassignedOrdersCount,
       todayEarnings,

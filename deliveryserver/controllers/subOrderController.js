@@ -68,8 +68,13 @@ export const generateSubscriptionOrders = async (req, res) => {
     const todayDate = now.getDate();
 
     /* 🌅 DELIVERY TIME */
+    const rawDeliveryTime = req.body?.deliveryTime;
     const deliveryTime =
-      req.body.deliveryTime || "morning";
+      rawDeliveryTime === "morning" || rawDeliveryTime === "evening"
+        ? rawDeliveryTime
+        : now.getHours() < 12
+        ? "morning"
+        : "evening";
 
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
