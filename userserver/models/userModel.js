@@ -87,4 +87,8 @@ userSchema.methods.generateResetPasswordToken = function () {
   return resetToken;
 };
 
+userSchema.index({ email: 1, accountVerified: 1 });
+userSchema.index({ phone: 1, accountVerified: 1 });
+userSchema.index({ accountVerified: 1, createdAt: 1 });
+
 export const User = mongoose.model("User", userSchema);

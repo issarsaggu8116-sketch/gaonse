@@ -27,26 +27,29 @@ export const createOrder = async (req, res) => {
     // Notify delivery backend for real-time socket emit
     try {
       const deliveryApiBase = process.env.DELIVERY_API_URL || "http://localhost:4001";
+      const notifyHeaders = { "Content-Type": "application/json" };
+      if (process.env.INTERNAL_API_SECRET) {
+        notifyHeaders["x-internal-secret"] = process.env.INTERNAL_API_SECRET;
+      }
       fetch(`${deliveryApiBase}/api/delivery/today-orders/notify`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: notifyHeaders,
         body: JSON.stringify({ order }),
       }).catch((err) => console.log("Notify delivery error:", err.message));
     } catch (err) {
       console.log("Failed to notify delivery backend:", err.message);
     }
 
-    // UPDATE INVENTORY PRODUCT-WISE
-    for (const item of items) {
-      await Inventory.findOneAndUpdate(
-        { productId: item._id },
-        {
-          $setOnInsert: {
-            productId: item._id,
-          },
+    // UPDATE INVENTORY PRODUCT-WISE IN ONE BULK WRITE
+    const now = new Date();
+    const bulkOps = items.map((item) => ({
+      updateOne: {
+        filter: { productId: item._id },
+        update: {
+          $setOnInsert: { productId: item._id },
           $set: {
             productName: item.name,
-            lastOrderedAt: new Date(),
+            lastOrderedAt: now,
           },
           $inc: {
             totalDemand: Number(item.qty),
@@ -54,11 +57,11 @@ export const createOrder = async (req, res) => {
             soldToday: Number(item.qty),
           },
         },
-        {
-          upsert: true,
-          new: true,
-        }
-      );
+        upsert: true,
+      },
+    }));
+    if (bulkOps.length > 0) {
+      await Inventory.bulkWrite(bulkOps, { ordered: false });
     }
 
     res.status(201).json({
@@ -78,9 +81,15 @@ export const createOrder = async (req, res) => {
 
 export const getMyOrders = async (req, res) => {
   try {
-    const orders = await Order.find({ user: req.user._id }).sort({
-      createdAt: -1,
-    });
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const skip = (page - 1) * limit;
+
+    const orders = await Order.find({ user: req.user._id })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
 
     res.json({ success: true, orders });
   } catch (err) {

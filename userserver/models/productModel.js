@@ -40,4 +40,6 @@ const productSchema = new mongoose.Schema({
   },
 });
 
+productSchema.index({ city: 1, isActive: 1, currentStock: 1 });
+
 export const Product = mongoose.model("Product", productSchema);

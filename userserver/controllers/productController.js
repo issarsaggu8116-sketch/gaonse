@@ -15,7 +15,9 @@ export const getProducts = async (req, res) => {
       city: cityId,
       isActive: true,
       currentStock: { $gt: 0 },
-    }).populate("category");
+    })
+      .populate("category")
+      .lean();
 
     res.json({
       success: true,
