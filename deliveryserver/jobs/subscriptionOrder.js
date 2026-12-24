@@ -2,8 +2,51 @@ import cron from "node-cron";
 import { Subscription } from "../models/Subscriptions.js";
 import { Order } from "../models/Order.js";
 import { Product } from "../models/Product.js";
+import { Setting } from "../models/Setting.js";
 
-export const generateSubscriptionOrdersInternal = async (targetDeliveryTime) => {
+const DEFAULT_MORNING_DEADLINE = "00:00";
+const DEFAULT_EVENING_DEADLINE = "14:00";
+
+const parseTimeToMinutes = (timeStr, fallback) => {
+  const value =
+    typeof timeStr === "string" && timeStr.includes(":")
+      ? timeStr.trim()
+      : fallback;
+  const [hStr, mStr] = value.split(":");
+  const hours = Number(hStr);
+  const minutes = Number(mStr);
+
+  if (
+    Number.isInteger(hours) &&
+    Number.isInteger(minutes) &&
+    hours >= 0 &&
+    hours <= 23 &&
+    minutes >= 0 &&
+    minutes <= 59
+  ) {
+    return hours * 60 + minutes;
+  }
+
+  const [fh, fm] = fallback.split(":").map(Number);
+  return fh * 60 + fm;
+};
+
+const getCityFilter = (cityId) => {
+  const cityStr = cityId.toString();
+  return {
+    $or: [
+      { "address.city": cityId },
+      { "address.city": cityStr },
+      { "address.city._id": cityId },
+      { "address.city._id": cityStr },
+    ],
+  };
+};
+
+export const generateSubscriptionOrdersInternal = async (
+  targetDeliveryTime,
+  cityId = null
+) => {
   try {
     const now = new Date();
     const slot =
@@ -30,18 +73,24 @@ export const generateSubscriptionOrdersInternal = async (targetDeliveryTime) => 
           }
         : { deliveryTime: "evening" };
 
+    const andConditions = [
+      deliveryTimeFilter,
+      {
+        $or: [
+          { type: "days", days: todayDay },
+          { type: "dates", dates: todayDate },
+        ],
+      },
+    ];
+
+    if (cityId) {
+      andConditions.push(getCityFilter(cityId));
+    }
+
     const subscriptions = await Subscription.find({
       status: "active",
       isDeleted: false,
-      $and: [
-        deliveryTimeFilter,
-        {
-          $or: [
-            { type: "days", days: todayDay },
-            { type: "dates", dates: todayDate },
-          ],
-        },
-      ],
+      $and: andConditions,
     }).populate("product");
 
     // Group subscriptions by user and deliveryTime
@@ -116,14 +165,59 @@ export const generateSubscriptionOrdersInternal = async (targetDeliveryTime) => 
   }
 };
 
+const runScheduledSubscriptionJobs = async ({ isStartup = false } = {}) => {
+  try {
+    const now = new Date();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+    const settings = await Setting.find({});
+
+    if (!settings || settings.length === 0) {
+      const morningMinutes = parseTimeToMinutes(
+        DEFAULT_MORNING_DEADLINE,
+        DEFAULT_MORNING_DEADLINE
+      );
+      const eveningMinutes = parseTimeToMinutes(
+        DEFAULT_EVENING_DEADLINE,
+        DEFAULT_EVENING_DEADLINE
+      );
+
+      if (isStartup ? nowMinutes >= morningMinutes : nowMinutes === morningMinutes) {
+        await generateSubscriptionOrdersInternal("morning");
+      }
+      if (isStartup ? nowMinutes >= eveningMinutes : nowMinutes === eveningMinutes) {
+        await generateSubscriptionOrdersInternal("evening");
+      }
+      return;
+    }
+
+    for (const setting of settings) {
+      const morningMinutes = parseTimeToMinutes(
+        setting.morningDeadline,
+        DEFAULT_MORNING_DEADLINE
+      );
+      const eveningMinutes = parseTimeToMinutes(
+        setting.eveningDeadline,
+        DEFAULT_EVENING_DEADLINE
+      );
+
+      if (isStartup ? nowMinutes >= morningMinutes : nowMinutes === morningMinutes) {
+        await generateSubscriptionOrdersInternal("morning", setting.city);
+      }
+
+      if (isStartup ? nowMinutes >= eveningMinutes : nowMinutes === eveningMinutes) {
+        await generateSubscriptionOrdersInternal("evening", setting.city);
+      }
+    }
+  } catch (err) {
+    console.log("SUBSCRIPTION SCHEDULE CHECK ERROR:", err.message);
+  }
+};
+
 export const generateTodaySubscriptionOrders = () => {
-  // Catch up on startup for the current time slot only
-  const startupSlot = new Date().getHours() < 12 ? "morning" : "evening";
-  generateSubscriptionOrdersInternal(startupSlot);
+  // Catch up on startup based on each city's configured deadlines
+  runScheduledSubscriptionJobs({ isStartup: true });
 
-  // Morning cron (00:13 AM) -> only morning orders
-  cron.schedule("13 0 * * *", () => generateSubscriptionOrdersInternal("morning"));
-
-  // Evening cron (4:00 PM) -> only evening orders
-  cron.schedule("0 16 * * *", () => generateSubscriptionOrdersInternal("evening"));
+  // Check every minute against each city's Setting.morningDeadline & Setting.eveningDeadline
+  cron.schedule("* * * * *", () => runScheduledSubscriptionJobs({ isStartup: false }));
 };
