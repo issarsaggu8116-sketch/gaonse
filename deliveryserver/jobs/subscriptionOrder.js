@@ -6,25 +6,52 @@ import { Setting } from "../models/Setting.js";
 
 const DEFAULT_MORNING_DEADLINE = "00:00";
 const DEFAULT_EVENING_DEADLINE = "14:00";
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+const getISTContext = () => {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  const dayMap = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const istMidnightUtcMs =
+    Date.UTC(
+      istNow.getUTCFullYear(),
+      istNow.getUTCMonth(),
+      istNow.getUTCDate(),
+      0,
+      0,
+      0,
+      0
+    ) - IST_OFFSET_MS;
+
+  return {
+    hours: istNow.getUTCHours(),
+    minutes: istNow.getUTCMinutes(),
+    nowMinutes: istNow.getUTCHours() * 60 + istNow.getUTCMinutes(),
+    todayDay: dayMap[istNow.getUTCDay()],
+    todayDate: istNow.getUTCDate(),
+    startOfDay: new Date(istMidnightUtcMs),
+    endOfDay: new Date(istMidnightUtcMs + 24 * 60 * 60 * 1000 - 1),
+  };
+};
 
 const parseTimeToMinutes = (timeStr, fallback) => {
-  const value =
-    typeof timeStr === "string" && timeStr.includes(":")
-      ? timeStr.trim()
-      : fallback;
-  const [hStr, mStr] = value.split(":");
-  const hours = Number(hStr);
-  const minutes = Number(mStr);
+  const raw =
+    typeof timeStr === "string" && timeStr.trim() ? timeStr.trim() : fallback;
+  const match = raw.match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/i);
 
-  if (
-    Number.isInteger(hours) &&
-    Number.isInteger(minutes) &&
-    hours >= 0 &&
-    hours <= 23 &&
-    minutes >= 0 &&
-    minutes <= 59
-  ) {
-    return hours * 60 + minutes;
+  if (match) {
+    let hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    const meridiem = match[3]?.toLowerCase();
+
+    if (meridiem) {
+      if (hours >= 1 && hours <= 12 && minutes >= 0 && minutes <= 59) {
+        if (meridiem === "pm" && hours !== 12) hours += 12;
+        if (meridiem === "am" && hours === 12) hours = 0;
+        return hours * 60 + minutes;
+      }
+    } else if (hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59) {
+      return hours * 60 + minutes;
+    }
   }
 
   const [fh, fm] = fallback.split(":").map(Number);
@@ -48,19 +75,8 @@ export const generateSubscriptionOrdersInternal = async (
   cityId = null
 ) => {
   try {
-    const now = new Date();
-    const slot =
-      targetDeliveryTime || (now.getHours() < 12 ? "morning" : "evening");
-
-    const dayMap = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-    const todayDay = dayMap[now.getDay()];
-    const todayDate = now.getDate();
-
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
+    const { hours, todayDay, todayDate, startOfDay, endOfDay } = getISTContext();
+    const slot = targetDeliveryTime || (hours < 12 ? "morning" : "evening");
 
     const deliveryTimeFilter =
       slot === "morning"
@@ -165,12 +181,11 @@ export const generateSubscriptionOrdersInternal = async (
   }
 };
 
-const runScheduledSubscriptionJobs = async ({ isStartup = false } = {}) => {
+const runScheduledSubscriptionJobs = async () => {
   try {
-    const now = new Date();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const { nowMinutes } = getISTContext();
 
-    const settings = await Setting.find({});
+    const settings = await Setting.find({}).lean();
 
     if (!settings || settings.length === 0) {
       const morningMinutes = parseTimeToMinutes(
@@ -182,10 +197,10 @@ const runScheduledSubscriptionJobs = async ({ isStartup = false } = {}) => {
         DEFAULT_EVENING_DEADLINE
       );
 
-      if (isStartup ? nowMinutes >= morningMinutes : nowMinutes === morningMinutes) {
+      if (nowMinutes >= morningMinutes) {
         await generateSubscriptionOrdersInternal("morning");
       }
-      if (isStartup ? nowMinutes >= eveningMinutes : nowMinutes === eveningMinutes) {
+      if (nowMinutes >= eveningMinutes) {
         await generateSubscriptionOrdersInternal("evening");
       }
       return;
@@ -201,11 +216,11 @@ const runScheduledSubscriptionJobs = async ({ isStartup = false } = {}) => {
         DEFAULT_EVENING_DEADLINE
       );
 
-      if (isStartup ? nowMinutes >= morningMinutes : nowMinutes === morningMinutes) {
+      if (nowMinutes >= morningMinutes) {
         await generateSubscriptionOrdersInternal("morning", setting.city);
       }
 
-      if (isStartup ? nowMinutes >= eveningMinutes : nowMinutes === eveningMinutes) {
+      if (nowMinutes >= eveningMinutes) {
         await generateSubscriptionOrdersInternal("evening", setting.city);
       }
     }
@@ -216,8 +231,8 @@ const runScheduledSubscriptionJobs = async ({ isStartup = false } = {}) => {
 
 export const generateTodaySubscriptionOrders = () => {
   // Catch up on startup based on each city's configured deadlines
-  runScheduledSubscriptionJobs({ isStartup: true });
+  runScheduledSubscriptionJobs();
 
   // Check every minute against each city's Setting.morningDeadline & Setting.eveningDeadline
-  cron.schedule("* * * * *", () => runScheduledSubscriptionJobs({ isStartup: false }));
+  cron.schedule("* * * * *", () => runScheduledSubscriptionJobs());
 };
