@@ -52,9 +52,7 @@ export const getZoneOrders = async (req, res) => {
   try {
     const partner = req.partner;
 
-    const zone = await Zone.findById(
-      partner.zone
-    );
+    const zone = await Zone.findById(partner.zone).lean();
 
     const orders = await Order.find({
       ...getZoneFilter(partner.zone),
@@ -68,7 +66,8 @@ export const getZoneOrders = async (req, res) => {
       },
     })
       .populate("user", "name email phone")
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json({
       success: true,

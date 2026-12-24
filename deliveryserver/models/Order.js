@@ -78,5 +78,7 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ "address.zone._id": 1, status: 1, deliveredBy: 1 });
 orderSchema.index({ deliveredBy: 1, status: 1 });
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ status: 1, createdAt: 1 });
 
 export const Order = mongoose.model("Order", orderSchema);

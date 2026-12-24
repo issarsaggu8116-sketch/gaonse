@@ -14,9 +14,17 @@ import {
 
 const router = express.Router();
 
+const verifyInternalSecret = (req, res, next) => {
+  const expected = process.env.INTERNAL_API_SECRET;
+  if (expected && req.headers["x-internal-secret"] !== expected) {
+    return res.status(403).json({ message: "Forbidden" });
+  }
+  next();
+};
+
 router.get("/zone", isDeliveryAuth, getZoneOrders);
 router.get("/unassigned", isDeliveryAuth, getUnassignedZoneOrders);
-router.post("/notify", notifyNewOrder);
+router.post("/notify", verifyInternalSecret, notifyNewOrder);
 router.put("/accept/:id", isDeliveryAuth, acceptOrder);
 router.put("/approve/:id", isDeliveryAuth, approveOrder);
 router.put("/start/:id", isDeliveryAuth, startDelivery);
