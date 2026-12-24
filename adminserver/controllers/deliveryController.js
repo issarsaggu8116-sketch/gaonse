@@ -166,6 +166,63 @@ export const getDeliveryPartners = async (req, res) => {
 };
 
 //
+//  UPDATE DELIVERY PARTNER
+//
+export const updateDeliveryPartner = async (req, res) => {
+  try {
+    const { name, phone, password, zone } = req.body;
+    const partner = await DeliveryPartner.findById(req.params.id);
+
+    if (!partner) {
+      return res.status(404).json({ message: "Partner not found" });
+    }
+
+    if (partner.city.toString() !== req.user.city.toString()) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    if (phone && phone !== partner.phone) {
+      const existing = await DeliveryPartner.findOne({
+        phone,
+        _id: { $ne: partner._id },
+      });
+      if (existing) {
+        return res.status(400).json({ message: "Phone already exists" });
+      }
+      partner.phone = phone;
+    }
+
+    if (zone) {
+      const zoneData = await Zone.findById(zone);
+      if (!zoneData) {
+        return res.status(404).json({ message: "Zone not found" });
+      }
+      if (zoneData.city.toString() !== req.user.city.toString()) {
+        return res.status(403).json({ message: "Invalid zone access" });
+      }
+      partner.zone = zone;
+    }
+
+    if (name) {
+      partner.name = name;
+    }
+
+    if (password) {
+      partner.password = password;
+    }
+
+    await partner.save();
+
+    const updated = await DeliveryPartner.findById(partner._id).populate("zone");
+
+    res.json({ success: true, partner: updated });
+  } catch (err) {
+    console.log("UPDATE ERROR:", err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+//
 //  TOGGLE ACTIVE
 //
 export const toggleDeliveryStatus = async (req, res) => {
